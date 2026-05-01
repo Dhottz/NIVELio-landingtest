@@ -1,0 +1,825 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nivelio — Monitoramento de Caixa d'Água em Tempo Real</title>
+  <meta name="description" content="Saiba o nível da sua caixa d'água de qualquer lugar. Controle remoto da bomba, alertas instantâneos e relatórios para síndicos e residências." />
+  <link rel="icon" type="image/png" href="assets/icon.png" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,400;0,14..32,500;0,14..32,600;0,14..32,700;0,14..32,800;0,14..32,900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://unpkg.com/aos@2.3.1/dist/aos.css" />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'sans-serif'] },
+          colors: {
+            navy: { 950: '#060d1a', 900: '#0F172A', 800: '#1E293B', 700: '#334155' }
+          }
+        }
+      }
+    }
+  </script>
+  <script defer src="https://unpkg.com/alpinejs@3.13.3/dist/cdn.min.js"></script>
+  <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+
+  <style>
+    body { background-color: #0F172A; }
+
+    .grad-text {
+      background: linear-gradient(135deg, #7dd3fc 0%, #38bdf8 40%, #0ea5e9 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    .glass {
+      background: rgba(30, 41, 59, 0.55);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(148, 163, 184, 0.1);
+    }
+
+    .card-glow { transition: box-shadow 0.3s, border-color 0.3s; }
+    .card-glow:hover { box-shadow: 0 0 32px rgba(14,165,233,0.18); border-color: rgba(14,165,233,0.35) !important; }
+
+    .orb {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(90px);
+      animation: breathe 9s ease-in-out infinite;
+      pointer-events: none;
+    }
+    @keyframes breathe {
+      0%, 100% { opacity: 0.22; transform: scale(1) translateY(0px); }
+      50%       { opacity: 0.38; transform: scale(1.12) translateY(-20px); }
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #0ea5e9, #0284c7);
+      box-shadow: 0 8px 32px rgba(14,165,233,0.35);
+      transition: transform 0.2s, box-shadow 0.2s;
+    }
+    .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 12px 40px rgba(14,165,233,0.45); }
+
+    /* ── App mockup ── */
+    .app-frame {
+      background: #0F172A;
+      border-radius: 20px;
+      border: 1px solid rgba(148,163,184,0.12);
+      overflow: hidden;
+      max-width: 360px;
+      margin: 0 auto;
+      box-shadow: 0 32px 80px rgba(0,0,0,0.5), 0 0 0 1px rgba(14,165,233,0.1);
+    }
+
+    .app-bar {
+      background: #0F172A;
+      padding: 14px 16px 10px;
+      border-bottom: 1px solid rgba(148,163,184,0.08);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .app-bar-title { font-size: 17px; font-weight: 700; color: #F8FAFC; }
+    .app-bar-sub   { font-size: 11px; color: #94A3B8; margin-top: 1px; }
+
+    .app-bar-icons { display: flex; gap: 4px; }
+    .app-bar-icons svg { width: 22px; height: 22px; color: #94A3B8; }
+
+    .app-body { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+
+    /* Device card — mirrors Flutter Card + InkWell */
+    .device-card {
+      background: #1E293B;
+      border-radius: 16px;
+      padding: 16px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    /* Reservoir widget — mirrors ReservoirWidget(size:80) */
+    .reservoir {
+      position: relative;
+      width: 68px;
+      height: 88px; /* 68 * 1.3 */
+      border-radius: 12px;
+      border: 1.5px solid rgba(255,255,255,0.15);
+      background: rgba(255,255,255,0.05);
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+
+    .reservoir-water {
+      position: absolute;
+      bottom: 0; left: -2px; right: -2px;
+    }
+
+    .reservoir-water-fill {
+      position: absolute;
+      bottom: 0; left: 0; right: 0;
+      top: 10px;
+    }
+
+    /* Scrolling SVG wave — front + back */
+    .reservoir-wave {
+      position: absolute;
+      top: -1px; left: 0;
+      width: 200%;
+      animation: wave-scroll 2.2s linear infinite;
+    }
+
+    .reservoir-wave.back {
+      animation-direction: reverse;
+      animation-duration: 3.1s;
+      opacity: 0.5;
+    }
+
+    @keyframes wave-scroll {
+      from { transform: translateX(0); }
+      to   { transform: translateX(-50%); }
+    }
+
+    .reservoir-label {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 2;
+      text-shadow: 0 1px 4px rgba(0,0,0,0.6);
+    }
+
+    .reservoir-pct   { font-size: 14px; font-weight: 800; color: #fff; line-height: 1; }
+    .reservoir-status { font-size: 8px;  font-weight: 600; color: rgba(255,255,255,0.75); letter-spacing: 0.5px; margin-top: 2px; }
+
+    /* Progress bar — mirrors LinearProgressIndicator */
+    .level-bar-track {
+      height: 8px;
+      background: rgba(255,255,255,0.08);
+      border-radius: 4px;
+      overflow: hidden;
+      margin: 7px 0;
+    }
+    .level-bar-fill { height: 100%; border-radius: 4px; }
+
+    .device-name   { font-size: 14px; font-weight: 600; color: #F8FAFC; }
+    .device-status { font-size: 11px; display: flex; align-items: center; gap: 4px; margin-top: 5px; flex-wrap: wrap; }
+    .status-dot    { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+    .online-badge  { display: flex; align-items: center; gap: 3px; margin-left: auto; }
+    .online-dot    { width: 7px; height: 7px; border-radius: 50%; }
+
+    [x-cloak] { display: none !important; }
+  </style>
+</head>
+
+<body class="font-sans antialiased text-slate-50 overflow-x-hidden" x-data="{ menuOpen: false }">
+
+<!-- ══════════════════════════════════════════════════════════ NAV -->
+<nav class="sticky top-0 z-50 glass border-b border-slate-700/40">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 flex items-center justify-between h-16 gap-4">
+
+    <a href="#" class="flex items-center gap-2.5 shrink-0">
+      <img src="assets/icon.png" class="h-8 w-8 rounded-lg object-cover" alt="Nivelio" />
+      <span class="font-thin text-xl tracking-tight text-white-400">NIVELio</span>
+    </a>
+
+    <ul class="hidden md:flex items-center gap-7">
+      <li><a href="#como-funciona" class="text-sm text-slate-400 hover:text-white transition-colors font-medium">Como funciona</a></li>
+      <li><a href="#funcionalidades" class="text-sm text-slate-400 hover:text-white transition-colors font-medium">Funcionalidades</a></li>
+      <li><a href="#para-quem" class="text-sm text-slate-400 hover:text-white transition-colors font-medium">Para quem é</a></li>
+      <li><a href="#planos" class="text-sm text-slate-400 hover:text-white transition-colors font-medium">Planos</a></li>
+    </ul>
+
+    <div class="hidden md:flex items-center gap-2.5 shrink-0">
+      <a href="#" title="Em breve" class="flex items-center gap-1.5 text-sm font-semibold text-slate-300 border border-slate-700 hover:border-sky-500 hover:text-white px-3.5 py-2 rounded-lg transition-all">
+        <i data-lucide="log-in" class="w-3.5 h-3.5"></i>
+        Acessar o app
+      </a>
+      <a href="https://wa.me/5521968096590?text=Olá!%20Vim%20pelo%20site%20do%20Nivelio%20e%20quero%20saber%20mais." target="_blank" rel="noopener"
+         class="flex items-center gap-1.5 bg-green-500 hover:bg-green-600 text-white text-sm font-bold px-4 py-2 rounded-lg transition-colors">
+        <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z"/><path d="M12 0C5.373 0 0 5.373 0 12c0 2.138.563 4.144 1.546 5.877L.057 23.57a.75.75 0 0 0 .921.921l5.692-1.489A11.945 11.945 0 0 0 12 24c6.627 0 12-5.373 12-12S18.627 0 12 0zm0 22c-1.99 0-3.85-.545-5.44-1.49l-.39-.229-4.053 1.06 1.06-4.053-.229-.39A9.94 9.94 0 0 1 2 12C2 6.477 6.477 2 12 2s10 4.477 10 10-4.477 10-10 10z"/></svg>
+        WhatsApp
+      </a>
+    </div>
+
+    <button @click="menuOpen = !menuOpen" class="md:hidden p-2 text-slate-400 hover:text-white transition-colors">
+      <i x-show="!menuOpen" data-lucide="menu"    class="w-6 h-6"></i>
+      <i x-show="menuOpen"  data-lucide="x"       class="w-6 h-6"></i>
+    </button>
+  </div>
+
+  <div x-show="menuOpen" x-cloak x-transition:enter="transition ease-out duration-200" x-transition:enter-start="opacity-0 -translate-y-2" x-transition:enter-end="opacity-100 translate-y-0"
+       class="md:hidden border-t border-slate-700/40 px-4 py-4 flex flex-col gap-1">
+    <a href="#como-funciona"   @click="menuOpen=false" class="py-2.5 px-3 rounded-lg text-slate-300 hover:bg-slate-800 hover:text-white transition-colors font-medium">Como funciona</a>
+    <a href="#funcionalidades" @click="menuOpen=false" class="py-2.5 px-3 rounded-lg text-slate-300 hover:bg-slate-800 hover:text-white transition-colors font-medium">Funcionalidades</a>
+    <a href="#para-quem"       @click="menuOpen=false" class="py-2.5 px-3 rounded-lg text-slate-300 hover:bg-slate-800 hover:text-white transition-colors font-medium">Para quem é</a>
+    <div class="h-px bg-slate-700/50 my-2"></div>
+    <a href="https://wa.me/5521968096590?text=Olá!%20Vim%20pelo%20site%20do%20Nivelio%20e%20quero%20saber%20mais." target="_blank" rel="noopener"
+       class="flex items-center justify-center gap-2 bg-green-500 text-white font-bold py-3 rounded-xl mt-1">
+      Falar pelo WhatsApp
+    </a>
+  </div>
+</nav>
+
+<!-- ══════════════════════════════════════════════════════════ HERO -->
+<section class="relative overflow-hidden py-28 px-4 text-center">
+  <div class="orb w-[500px] h-[500px] bg-sky-500  -top-24 -left-32 opacity-20"></div>
+  <div class="orb w-[380px] h-[380px] bg-blue-700  top-1/2 -right-24 opacity-15" style="animation-delay:4s"></div>
+  <div class="orb w-[280px] h-[280px] bg-cyan-400  bottom-0 left-1/3 opacity-10" style="animation-delay:2s"></div>
+
+  <div class="relative max-w-5xl mx-auto">
+    <div class="inline-block" data-aos="fade-down">
+      <img src="assets/logo.png" class="h-20 w-auto" alt="NIVELio" />
+    </div>
+
+    <h1 class="text-5xl sm:text-6xl md:text-7xl font-black tracking-tight leading-tight mb-6" data-aos="fade-up" data-aos-delay="50">
+      Não fique mais<br/><span class="grad-text">sem água</span>
+    </h1>
+
+    <p class="text-lg sm:text-xl text-slate-400 max-w-lg mx-auto mb-10 leading-relaxed" data-aos="fade-up" data-aos-delay="100">
+      Monitore e controle a caixa d'água do seu condomínio de qualquer lugar — com alertas automáticos antes que o problema aconteça.
+    </p>
+
+    <div class="flex flex-wrap justify-center gap-4 mb-6" data-aos="fade-up" data-aos-delay="150">
+      <a href="https://wa.me/5521968096590?text=Olá!%20Vim%20pelo%20site%20do%20Nivelio%20e%20quero%20saber%20mais." target="_blank" rel="noopener"
+         class="btn-primary flex items-center gap-2 text-white font-bold text-base sm:text-lg px-7 py-4 rounded-xl">
+        <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z"/><path d="M12 0C5.373 0 0 5.373 0 12c0 2.138.563 4.144 1.546 5.877L.057 23.57a.75.75 0 0 0 .921.921l5.692-1.489A11.945 11.945 0 0 0 12 24c6.627 0 12-5.373 12-12S18.627 0 12 0zm0 22c-1.99 0-3.85-.545-5.44-1.49l-.39-.229-4.053 1.06 1.06-4.053-.229-.39A9.94 9.94 0 0 1 2 12C2 6.477 6.477 2 12 2s10 4.477 10 10-4.477 10-10 10z"/></svg>
+        Quero uma demonstração
+      </a>
+      <a href="#como-funciona" class="flex items-center gap-2 border border-slate-700 hover:border-sky-500/60 hover:bg-sky-500/5 text-slate-300 hover:text-white font-semibold text-base sm:text-lg px-7 py-4 rounded-xl transition-all">
+        Como funciona
+        <i data-lucide="arrow-down" class="w-4 h-4"></i>
+      </a>
+    </div>
+
+    <p class="text-sm text-slate-500" data-aos="fade-up" data-aos-delay="200">
+      Android · iPhone — app em breve disponível. Fale com a gente para acesso antecipado.
+    </p>
+
+    <!-- App mockup -->
+    <div class="mt-16" data-aos="fade-up" data-aos-delay="250">
+      <div class="app-frame">
+
+        <!-- AppBar -->
+        <div class="app-bar">
+          <div>
+            <div class="app-bar-title">Reservatórios</div>
+            <div class="app-bar-sub">João Silva</div>
+          </div>
+          <div class="app-bar-icons">
+            <svg fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M15 17H20L18.595 15.595A1 1 0 0 1 18 14.806V11A6 6 0 0 0 7 11V14.806A1 1 0 0 1 6.405 15.595L5 17H10M15 17V18A3 3 0 0 1 9 18V17M15 17H9"/></svg>
+            <svg fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M6 20v-1a6 6 0 0 1 12 0v1"/></svg>
+          </div>
+        </div>
+
+        <!-- Device list -->
+        <div class="app-body">
+
+          <!-- Card 1: 78% verde -->
+          <div class="device-card">
+            <div class="reservoir">
+              <!-- back wave -->
+              <div class="reservoir-water" style="height:78%">
+                <div class="reservoir-water-fill" style="background:rgba(34,197,94,0.55)"></div>
+                <svg class="reservoir-wave back" viewBox="0 0 144 12" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M0,6 Q9,0 18,6 Q27,12 36,6 Q45,0 54,6 Q63,12 72,6 Q81,0 90,6 Q99,12 108,6 Q117,0 126,6 Q135,12 144,6 L144,12 L0,12 Z" fill="rgba(34,197,94,0.35)"/>
+                </svg>
+                <svg class="reservoir-wave" viewBox="0 0 144 12" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M0,6 Q9,0 18,6 Q27,12 36,6 Q45,0 54,6 Q63,12 72,6 Q81,0 90,6 Q99,12 108,6 Q117,0 126,6 Q135,12 144,6 L144,12 L0,12 Z" fill="rgba(34,197,94,0.65)"/>
+                </svg>
+              </div>
+              <div class="reservoir-label">
+                <span class="reservoir-pct">78%</span>
+                <span class="reservoir-status">CHEIO</span>
+              </div>
+            </div>
+            <div style="flex:1; min-width:0">
+              <div style="display:flex; align-items:center; gap:6px">
+                <span class="device-name" style="flex:1">Torre Principal</span>
+                <div class="online-badge">
+                  <div class="online-dot animate-pulse" style="background:#22C55E"></div>
+                  <span style="font-size:11px; color:#22C55E">Online</span>
+                </div>
+              </div>
+              <div class="level-bar-track">
+                <div class="level-bar-fill" style="width:78%; background:#22C55E"></div>
+              </div>
+              <div class="device-status">
+                <div class="status-dot" style="background:#22C55E"></div>
+                <span style="color:#22C55E; font-weight:500">Nível confortável</span>
+                <svg style="width:12px;height:12px;color:#94A3B8;margin-left:6px" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z"/></svg>
+                <span style="color:#94A3B8">Desligada</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 2: 18% vermelho -->
+          <div class="device-card">
+            <div class="reservoir">
+              <div class="reservoir-water" style="height:18%">
+                <div class="reservoir-water-fill" style="background:rgba(239,68,68,0.55)"></div>
+                <svg class="reservoir-wave back" viewBox="0 0 144 12" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M0,6 Q9,0 18,6 Q27,12 36,6 Q45,0 54,6 Q63,12 72,6 Q81,0 90,6 Q99,12 108,6 Q117,0 126,6 Q135,12 144,6 L144,12 L0,12 Z" fill="rgba(239,68,68,0.35)"/>
+                </svg>
+                <svg class="reservoir-wave" viewBox="0 0 144 12" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M0,6 Q9,0 18,6 Q27,12 36,6 Q45,0 54,6 Q63,12 72,6 Q81,0 90,6 Q99,12 108,6 Q117,0 126,6 Q135,12 144,6 L144,12 L0,12 Z" fill="rgba(239,68,68,0.65)"/>
+                </svg>
+              </div>
+              <div class="reservoir-label">
+                <span class="reservoir-pct">18%</span>
+                <span class="reservoir-status">BAIXO</span>
+              </div>
+            </div>
+            <div style="flex:1; min-width:0">
+              <div style="display:flex; align-items:center; gap:6px">
+                <span class="device-name" style="flex:1">Bloco B</span>
+                <div class="online-badge">
+                  <div class="online-dot animate-pulse" style="background:#22C55E"></div>
+                  <span style="font-size:11px; color:#22C55E">Online</span>
+                </div>
+              </div>
+              <div class="level-bar-track">
+                <div class="level-bar-fill" style="width:18%; background:#EF4444"></div>
+              </div>
+              <div class="device-status">
+                <div class="status-dot" style="background:#EF4444"></div>
+                <span style="color:#EF4444; font-weight:500">Nível crítico</span>
+                <svg style="width:12px;height:12px;color:#0EA5E9;margin-left:6px" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z"/></svg>
+                <span style="color:#0EA5E9; font-weight:600">Ligada</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 3: 55% amarelo -->
+          <div class="device-card">
+            <div class="reservoir">
+              <div class="reservoir-water" style="height:55%">
+                <div class="reservoir-water-fill" style="background:rgba(245,158,11,0.55)"></div>
+                <svg class="reservoir-wave back" viewBox="0 0 144 12" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M0,6 Q9,0 18,6 Q27,12 36,6 Q45,0 54,6 Q63,12 72,6 Q81,0 90,6 Q99,12 108,6 Q117,0 126,6 Q135,12 144,6 L144,12 L0,12 Z" fill="rgba(245,158,11,0.35)"/>
+                </svg>
+                <svg class="reservoir-wave" viewBox="0 0 144 12" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+                  <path d="M0,6 Q9,0 18,6 Q27,12 36,6 Q45,0 54,6 Q63,12 72,6 Q81,0 90,6 Q99,12 108,6 Q117,0 126,6 Q135,12 144,6 L144,12 L0,12 Z" fill="rgba(245,158,11,0.65)"/>
+                </svg>
+              </div>
+              <div class="reservoir-label">
+                <span class="reservoir-pct">55%</span>
+                <span class="reservoir-status">MÉDIO</span>
+              </div>
+            </div>
+            <div style="flex:1; min-width:0">
+              <div style="display:flex; align-items:center; gap:6px">
+                <span class="device-name" style="flex:1">Cisterna</span>
+                <div class="online-badge">
+                  <div class="online-dot animate-pulse" style="background:#22C55E"></div>
+                  <span style="font-size:11px; color:#22C55E">Online</span>
+                </div>
+              </div>
+              <div class="level-bar-track">
+                <div class="level-bar-fill" style="width:55%; background:#F59E0B"></div>
+              </div>
+              <div class="device-status">
+                <div class="status-dot" style="background:#F59E0B"></div>
+                <span style="color:#F59E0B; font-weight:500">Nível médio</span>
+                <svg style="width:12px;height:12px;color:#94A3B8;margin-left:6px" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z"/></svg>
+                <span style="color:#94A3B8">Auto</span>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════ PROBLEMA -->
+<section class="py-24 px-4 bg-navy-800/40">
+  <div class="max-w-5xl mx-auto">
+    <div class="text-center mb-14" data-aos="fade-up">
+      <span class="text-sky-400 text-xs font-bold uppercase tracking-widest">O Problema</span>
+      <h2 class="text-3xl sm:text-4xl font-extrabold mt-3 mb-4">Quem avisa que a água acabou?</h2>
+      <p class="text-slate-400 text-lg max-w-md mx-auto">Sem monitoramento, o problema só aparece quando já é tarde demais.</p>
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="glass rounded-2xl p-6 card-glow border border-slate-700/50" data-aos="fade-up" data-aos-delay="0">
+        <div class="w-11 h-11 rounded-xl bg-red-500/15 border border-red-500/25 flex items-center justify-center text-red-400 mb-4">
+          <i data-lucide="droplets" class="w-5 h-5"></i>
+        </div>
+        <h3 class="font-bold mb-2">Caixa vazia de surpresa</h3>
+        <p class="text-sm text-slate-400 leading-relaxed">Moradores sem água e a culpa cai no síndico — que nem sabia que estava acabando.</p>
+      </div>
+      <div class="glass rounded-2xl p-6 card-glow border border-slate-700/50" data-aos="fade-up" data-aos-delay="80">
+        <div class="w-11 h-11 rounded-xl bg-amber-500/15 border border-amber-500/25 flex items-center justify-center text-amber-400 mb-4">
+          <i data-lucide="waves" class="w-5 h-5"></i>
+        </div>
+        <h3 class="font-bold mb-2">Transbordamento desperdiçado</h3>
+        <p class="text-sm text-slate-400 leading-relaxed">A caixa enche demais e transborda sem que ninguém perceba. Conta de água nas alturas.</p>
+      </div>
+      <div class="glass rounded-2xl p-6 card-glow border border-slate-700/50" data-aos="fade-up" data-aos-delay="160">
+        <div class="w-11 h-11 rounded-xl bg-orange-500/15 border border-orange-500/25 flex items-center justify-center text-orange-400 mb-4">
+          <i data-lucide="hard-hat" class="w-5 h-5"></i>
+        </div>
+        <h3 class="font-bold mb-2">Subida ao barrilete</h3>
+        <p class="text-sm text-slate-400 leading-relaxed">Checar o nível ainda depende de alguém subir fisicamente no telhado.</p>
+      </div>
+      <div class="glass rounded-2xl p-6 card-glow border border-slate-700/50" data-aos="fade-up" data-aos-delay="240">
+        <div class="w-11 h-11 rounded-xl bg-slate-500/20 border border-slate-500/25 flex items-center justify-center text-slate-400 mb-4">
+          <i data-lucide="chart-no-axes-column" class="w-5 h-5"></i>
+        </div>
+        <h3 class="font-bold mb-2">Zero histórico</h3>
+        <p class="text-sm text-slate-400 leading-relaxed">Sem dados, é impossível identificar vazamentos ou padrões anormais de consumo.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════ COMO FUNCIONA -->
+<section id="como-funciona" class="py-24 px-4">
+  <div class="max-w-5xl mx-auto">
+    <div class="text-center mb-16" data-aos="fade-up">
+      <span class="text-sky-400 text-xs font-bold uppercase tracking-widest">Como funciona</span>
+      <h2 class="text-3xl sm:text-4xl font-extrabold mt-3 mb-4">Simples de instalar,<br/>fácil de usar</h2>
+      <p class="text-slate-400 text-lg max-w-md mx-auto">Do sensor ao celular em três passos — sem obras, sem complicação.</p>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-6 relative">
+      <div class="hidden md:block absolute top-10 left-1/3 right-1/3 h-px bg-gradient-to-r from-sky-500/50 via-sky-500 to-sky-500/50"></div>
+
+      <div class="glass rounded-2xl p-7 border border-slate-700/50 text-center" data-aos="fade-right" data-aos-delay="0">
+        <div class="w-14 h-14 rounded-2xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400 mx-auto mb-5">
+          <i data-lucide="radio" class="w-7 h-7"></i>
+        </div>
+        <h3 class="font-bold text-lg mb-2">Sensor na caixa</h3>
+        <p class="text-sm text-slate-400 leading-relaxed">Um dispositivo compacto é fixado dentro da caixa d'água. A instalação leva minutos e não exige obras.</p>
+      </div>
+
+      <div class="glass rounded-2xl p-7 border border-slate-700/50 text-center" data-aos="fade-up" data-aos-delay="100">
+        <div class="w-14 h-14 rounded-2xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400 mx-auto mb-5">
+          <i data-lucide="activity" class="w-7 h-7"></i>
+        </div>
+        <h3 class="font-bold text-lg mb-2">Dados em tempo real</h3>
+        <p class="text-sm text-slate-400 leading-relaxed">O nível é medido continuamente e enviado via Wi-Fi. Você acompanha tudo pelo app ou navegador.</p>
+      </div>
+
+      <div class="glass rounded-2xl p-7 border border-slate-700/50 text-center" data-aos="fade-left" data-aos-delay="200">
+        <div class="w-14 h-14 rounded-2xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400 mx-auto mb-5">
+          <i data-lucide="bell-ring" class="w-7 h-7"></i>
+        </div>
+        <h3 class="font-bold text-lg mb-2">Alertas e controle</h3>
+        <p class="text-sm text-slate-400 leading-relaxed">Receba notificações automáticas e controle a bomba remotamente, direto do celular.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════ FUNCIONALIDADES -->
+<section id="funcionalidades" class="py-24 px-4 bg-navy-800/40">
+  <div class="max-w-5xl mx-auto">
+    <div class="text-center mb-14" data-aos="fade-up">
+      <span class="text-sky-400 text-xs font-bold uppercase tracking-widest">Funcionalidades</span>
+      <h2 class="text-3xl sm:text-4xl font-extrabold mt-3 mb-4">Tudo que você precisa<br/>para não se preocupar</h2>
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+
+      <!-- Large: pump control -->
+      <div class="lg:col-span-2 glass rounded-2xl p-7 border border-slate-700/50 card-glow flex flex-col sm:flex-row gap-6 items-start" data-aos="fade-up" data-aos-delay="0">
+        <div class="w-14 h-14 shrink-0 rounded-2xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400">
+          <i data-lucide="power" class="w-7 h-7"></i>
+        </div>
+        <div>
+          <h3 class="font-bold text-lg mb-2">Controle remoto da bomba</h3>
+          <p class="text-sm text-slate-400 leading-relaxed">Ligue ou desligue a bomba d'água direto pelo app, de qualquer lugar, sem precisar ir até o quadro elétrico. Total controle na palma da mão.</p>
+          <div class="mt-4 flex items-center gap-2">
+            <div class="inline-flex items-center gap-1.5 bg-green-500/15 border border-green-500/25 text-green-400 text-xs font-bold px-3 py-1.5 rounded-full">
+              <div class="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse"></div> Online
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Small: schedules -->
+      <div class="glass rounded-2xl p-6 border border-slate-700/50 card-glow" data-aos="fade-up" data-aos-delay="80">
+        <div class="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-500/25 flex items-center justify-center text-amber-400 mb-4">
+          <i data-lucide="calendar-clock" class="w-6 h-6"></i>
+        </div>
+        <h3 class="font-bold mb-2">Programações automáticas</h3>
+        <p class="text-sm text-slate-400 leading-relaxed">Configure horários de liga/desliga da bomba. O sistema executa sozinho, sem intervenção.</p>
+      </div>
+
+      <!-- Small: reports -->
+      <div class="glass rounded-2xl p-6 border border-slate-700/50 card-glow" data-aos="fade-up" data-aos-delay="40">
+        <div class="w-12 h-12 rounded-2xl bg-violet-500/15 border border-violet-500/25 flex items-center justify-center text-violet-400 mb-4">
+          <i data-lucide="file-bar-chart-2" class="w-6 h-6"></i>
+        </div>
+        <h3 class="font-bold mb-2">Relatórios de funcionamento</h3>
+        <p class="text-sm text-slate-400 leading-relaxed">Tempo de operação da bomba, frequência de acionamentos e histórico completo.</p>
+      </div>
+
+      <!-- Large: maintenance -->
+      <div class="lg:col-span-2 glass rounded-2xl p-7 border border-slate-700/50 card-glow flex flex-col sm:flex-row gap-6 items-start" data-aos="fade-up" data-aos-delay="120">
+        <div class="w-14 h-14 shrink-0 rounded-2xl bg-red-500/15 border border-red-500/25 flex items-center justify-center text-red-400">
+          <i data-lucide="wrench" class="w-7 h-7"></i>
+        </div>
+        <div>
+          <h3 class="font-bold text-lg mb-2">Alertas de manutenção</h3>
+          <p class="text-sm text-slate-400 leading-relaxed">O sistema identifica quando a bomba está operando fora do padrão — tempo excessivo ligada, ciclos anormais — e avisa antes que vire pane.</p>
+          <div class="mt-4 flex flex-wrap gap-2">
+            <span class="text-xs bg-slate-800 border border-slate-700 text-slate-300 px-3 py-1 rounded-full">Ciclo fora do padrão</span>
+            <span class="text-xs bg-slate-800 border border-slate-700 text-slate-300 px-3 py-1 rounded-full">Tempo excessivo</span>
+            <span class="text-xs bg-slate-800 border border-slate-700 text-slate-300 px-3 py-1 rounded-full">Variação de consumo</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Small: alerts -->
+      <div class="glass rounded-2xl p-6 border border-slate-700/50 card-glow" data-aos="fade-up" data-aos-delay="60">
+        <div class="w-12 h-12 rounded-2xl bg-sky-500/15 border border-sky-500/25 flex items-center justify-center text-sky-400 mb-4">
+          <i data-lucide="bell" class="w-6 h-6"></i>
+        </div>
+        <h3 class="font-bold mb-2">Alertas automáticos</h3>
+        <p class="text-sm text-slate-400 leading-relaxed">Notificações push quando o nível está baixo, alto ou com variação suspeita.</p>
+      </div>
+
+      <!-- Small: history -->
+      <div class="glass rounded-2xl p-6 border border-slate-700/50 card-glow" data-aos="fade-up" data-aos-delay="100">
+        <div class="w-12 h-12 rounded-2xl bg-green-500/15 border border-green-500/25 flex items-center justify-center text-green-400 mb-4">
+          <i data-lucide="trending-up" class="w-6 h-6"></i>
+        </div>
+        <h3 class="font-bold mb-2">Histórico de consumo</h3>
+        <p class="text-sm text-slate-400 leading-relaxed">Gráficos e relatórios de uso ao longo do tempo — identifique vazamentos cedo.</p>
+      </div>
+
+      <!-- Small: multi -->
+      <div class="glass rounded-2xl p-6 border border-slate-700/50 card-glow" data-aos="fade-up" data-aos-delay="140">
+        <div class="w-12 h-12 rounded-2xl bg-slate-500/20 border border-slate-500/25 flex items-center justify-center text-slate-300 mb-4">
+          <i data-lucide="building-2" class="w-6 h-6"></i>
+        </div>
+        <h3 class="font-bold mb-2">Multi-unidade</h3>
+        <p class="text-sm text-slate-400 leading-relaxed">Gerencie várias caixas do mesmo painel. Ideal para condomínios com múltiplos blocos.</p>
+      </div>
+
+      <!-- Small: realtime -->
+      <div class="glass rounded-2xl p-6 border border-slate-700/50 card-glow" data-aos="fade-up" data-aos-delay="180">
+        <div class="w-12 h-12 rounded-2xl bg-cyan-500/15 border border-cyan-500/25 flex items-center justify-center text-cyan-400 mb-4">
+          <i data-lucide="zap" class="w-6 h-6"></i>
+        </div>
+        <h3 class="font-bold mb-2">Tempo real</h3>
+        <p class="text-sm text-slate-400 leading-relaxed">Leituras atualizadas continuamente — sem recarregar a tela ou esperar relatório.</p>
+      </div>
+
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════ PARA QUEM -->
+<section id="para-quem" class="py-24 px-4">
+  <div class="max-w-5xl mx-auto">
+    <div class="text-center mb-14" data-aos="fade-up">
+      <span class="text-sky-400 text-xs font-bold uppercase tracking-widest">Para quem é</span>
+      <h2 class="text-3xl sm:text-4xl font-extrabold mt-3 mb-4">Feito para quem<br/>gerencia água</h2>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+
+      <div class="glass rounded-2xl p-8 border border-sky-500/30 bg-gradient-to-br from-sky-500/8 to-transparent card-glow" data-aos="fade-right">
+        <div class="w-14 h-14 rounded-2xl bg-sky-500/20 border border-sky-500/30 flex items-center justify-center text-sky-400 mb-5">
+          <i data-lucide="landmark" class="w-7 h-7"></i>
+        </div>
+        <div class="inline-block bg-sky-500/15 border border-sky-500/25 text-sky-400 text-xs font-bold px-3 py-1 rounded-full mb-4">Principal</div>
+        <h3 class="text-xl font-extrabold mb-3">Síndicos e administradoras</h3>
+        <p class="text-slate-400 leading-relaxed mb-6">Tenha controle total do abastecimento do condomínio sem depender de visita técnica ou reclamação de morador.</p>
+        <ul class="space-y-2.5">
+          <li class="flex items-center gap-2.5 text-sm text-slate-300">
+            <i data-lucide="check" class="w-4 h-4 text-sky-400 shrink-0"></i> Monitore múltiplas caixas e blocos
+          </li>
+          <li class="flex items-center gap-2.5 text-sm text-slate-300">
+            <i data-lucide="check" class="w-4 h-4 text-sky-400 shrink-0"></i> Receba alertas antes de virar problema
+          </li>
+          <li class="flex items-center gap-2.5 text-sm text-slate-300">
+            <i data-lucide="check" class="w-4 h-4 text-sky-400 shrink-0"></i> Comprove eficiência para os condôminos
+          </li>
+          <li class="flex items-center gap-2.5 text-sm text-slate-300">
+            <i data-lucide="check" class="w-4 h-4 text-sky-400 shrink-0"></i> Histórico de eventos para auditoria
+          </li>
+          <li class="flex items-center gap-2.5 text-sm text-slate-300">
+            <i data-lucide="check" class="w-4 h-4 text-sky-400 shrink-0"></i> Controle e programações da bomba
+          </li>
+          <li class="flex items-center gap-2.5 text-sm text-slate-300">
+            <i data-lucide="check" class="w-4 h-4 text-sky-400 shrink-0"></i> Convide prestadores de manutenção
+          </li>
+        </ul>
+      </div>
+
+      <div class="glass rounded-2xl p-8 border border-slate-700/50 card-glow" data-aos="fade-left">
+        <div class="w-14 h-14 rounded-2xl bg-slate-700/50 border border-slate-600/50 flex items-center justify-center text-slate-300 mb-5">
+          <i data-lucide="house" class="w-7 h-7"></i>
+        </div>
+        <h3 class="text-xl font-extrabold mb-3">Automação residencial</h3>
+        <p class="text-slate-400 leading-relaxed mb-6">Para quem quer inteligência e controle na própria casa — sem depender de terceiros.</p>
+        <ul class="space-y-2.5">
+          <li class="flex items-center gap-2.5 text-sm text-slate-300">
+            <i data-lucide="check" class="w-4 h-4 text-sky-400 shrink-0"></i> Saiba o nível sem subir no telhado
+          </li>
+          <li class="flex items-center gap-2.5 text-sm text-slate-300">
+            <i data-lucide="check" class="w-4 h-4 text-sky-400 shrink-0"></i> Alertas no celular de onde estiver
+          </li>
+          <li class="flex items-center gap-2.5 text-sm text-slate-300">
+            <i data-lucide="check" class="w-4 h-4 text-sky-400 shrink-0"></i> Acompanhe o consumo e reduza desperdício
+          </li>
+          <li class="flex items-center gap-2.5 text-sm text-slate-300">
+            <i data-lucide="check" class="w-4 h-4 text-sky-400 shrink-0"></i> Instalação simples e discreta
+          </li>
+          <li class="flex items-center gap-2.5 text-sm text-slate-300">
+            <i data-lucide="check" class="w-4 h-4 text-sky-400 shrink-0"></i> Programe a bomba automaticamente
+          </li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════ PLANOS -->
+<section id="planos" class="py-24 px-4 bg-navy-800/40">
+  <div class="max-w-5xl mx-auto">
+    <div class="text-center mb-14" data-aos="fade-up">
+      <span class="text-sky-400 text-xs font-bold uppercase tracking-widest">Planos</span>
+      <h2 class="text-3xl sm:text-4xl font-extrabold mt-3 mb-4">Simples e transparente</h2>
+      <p class="text-slate-400 text-lg max-w-md mx-auto">Comece sem compromisso. Pague só quando sentir o valor.</p>
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-3xl mx-auto">
+
+      <!-- Grátis -->
+      <div class="glass rounded-2xl p-8 border border-slate-700/50 flex flex-col" data-aos="fade-right">
+        <div class="mb-6">
+          <span class="text-xs font-bold uppercase tracking-widest text-slate-400">Grátis</span>
+          <div class="mt-3 flex items-end gap-2">
+            <span class="text-5xl font-black text-white">R$0</span>
+            <span class="text-slate-400 text-sm mb-1.5">/mês</span>
+          </div>
+          <!-- <p class="text-slate-400 text-sm mt-2">Para sempre, após o trial</p> -->
+        </div>
+
+        <!-- Trial highlight -->
+        <div class="flex items-start gap-2.5 bg-sky-500/10 border border-sky-500/25 rounded-xl p-3.5 mb-5">
+          <i data-lucide="gift" class="w-4 h-4 text-sky-400 shrink-0 mt-0.5"></i>
+          <p class="text-xs text-sky-300 leading-relaxed">
+            <span class="font-bold">30 dias de Pro completo</span> para experimentar tudo antes de decidir. Sem cartão necessário.
+          </p>
+        </div>
+
+        <ul class="space-y-3 flex-1 mb-8">
+          <li class="flex items-center gap-3 text-sm text-slate-300">
+            <i data-lucide="check-circle" class="w-4 h-4 text-green-400 shrink-0"></i>
+            Monitoramento de hora em hora
+          </li>
+          <li class="flex items-center gap-3 text-sm text-slate-300">
+            <i data-lucide="check-circle" class="w-4 h-4 text-green-400 shrink-0"></i>
+            Alertas de nível baixo, crítico e alto
+          </li>
+          <li class="flex items-center gap-3 text-sm text-slate-300">
+            <i data-lucide="check-circle" class="w-4 h-4 text-green-400 shrink-0"></i>
+            Alertas de dispositivo offline
+          </li>
+          <li class="flex items-center gap-3 text-sm text-slate-300">
+            <i data-lucide="check-circle" class="w-4 h-4 text-green-400 shrink-0"></i>
+            Dashboard completo
+          </li>
+          <li class="flex items-center gap-3 text-sm text-slate-500">
+            <i data-lucide="x-circle" class="w-4 h-4 text-slate-600 shrink-0"></i>
+            Controle remoto da bomba
+          </li>
+          <li class="flex items-center gap-3 text-sm text-slate-500">
+            <i data-lucide="x-circle" class="w-4 h-4 text-slate-600 shrink-0"></i>
+            Programações automáticas
+          </li>
+          <li class="flex items-center gap-3 text-sm text-slate-500">
+            <i data-lucide="x-circle" class="w-4 h-4 text-slate-600 shrink-0"></i>
+            Relatórios de funcionamento
+          </li>
+        </ul>
+
+        <a href="https://wa.me/5521968096590?text=Olá!%20Quero%20começar%20o%20trial%20do%20Nivelio." target="_blank" rel="noopener"
+           class="block text-center border border-slate-600 hover:border-sky-500 hover:text-sky-400 text-slate-300 font-semibold py-3.5 rounded-xl transition-all">
+          Começar grátis
+        </a>
+      </div>
+
+      <!-- Pro -->
+      <div class="relative rounded-2xl p-8 border border-sky-500/50 bg-gradient-to-br from-sky-500/10 to-blue-600/5 flex flex-col card-glow" data-aos="fade-left">
+        <div class="absolute -top-3.5 left-1/2 -translate-x-1/2">
+          <span class="bg-sky-500 text-white text-xs font-bold px-4 py-1.5 rounded-full">Recomendado</span>
+        </div>
+
+        <div class="mb-6">
+          <span class="text-xs font-bold uppercase tracking-widest text-sky-400">Pro</span>
+          <div class="mt-3 flex items-end gap-2">
+            <span class="text-5xl font-black text-white">R$129</span>
+            <span class="text-2xl font-bold text-slate-400 mb-1">,90</span>
+            <span class="text-slate-400 text-sm mb-1.5">/mês</span>
+          </div>
+          <p class="text-slate-400 text-sm mt-2">Acesso completo à plataforma</p>
+        </div>
+
+        <ul class="space-y-3 flex-1 mb-8">
+          <li class="flex items-center gap-3 text-sm text-slate-300">
+            <i data-lucide="check-circle" class="w-4 h-4 text-sky-400 shrink-0"></i>
+            Monitoramento em tempo real
+          </li>
+          <li class="flex items-center gap-3 text-sm text-slate-300">
+            <i data-lucide="check-circle" class="w-4 h-4 text-sky-400 shrink-0"></i>
+            Alertas de nível baixo, crítico e alto
+          </li>
+          <li class="flex items-center gap-3 text-sm text-slate-300">
+            <i data-lucide="check-circle" class="w-4 h-4 text-sky-400 shrink-0"></i>
+            Alertas de dispositivo offline
+          </li>
+          <li class="flex items-center gap-3 text-sm text-slate-300">
+            <i data-lucide="check-circle" class="w-4 h-4 text-sky-400 shrink-0"></i>
+            Dashboard completo
+          </li>
+          <li class="flex items-center gap-3 text-sm text-slate-300">
+            <i data-lucide="check-circle" class="w-4 h-4 text-sky-400 shrink-0"></i>
+            Controle remoto da bomba
+          </li>
+          <li class="flex items-center gap-3 text-sm text-slate-300">
+            <i data-lucide="check-circle" class="w-4 h-4 text-sky-400 shrink-0"></i>
+            Programações automáticas
+          </li>
+          <li class="flex items-center gap-3 text-sm text-slate-300">
+            <i data-lucide="check-circle" class="w-4 h-4 text-sky-400 shrink-0"></i>
+            Relatórios de funcionamento
+          </li>
+          <li class="flex items-center gap-3 text-sm text-slate-300">
+            <i data-lucide="check-circle" class="w-4 h-4 text-sky-400 shrink-0"></i>
+            Prestadores incluídos
+          </li>
+        </ul>
+
+        <a href="https://wa.me/5521968096590?text=Olá!%20Quero%20assinar%20o%20plano%20Pro%20do%20Nivelio." target="_blank" rel="noopener"
+           class="btn-primary block text-center text-white font-bold py-3.5 rounded-xl">
+          Assinar agora
+        </a>
+      </div>
+
+    </div>
+
+    <!-- Device note -->
+    <p class="text-center text-slate-500 text-sm mt-8 flex items-center justify-center gap-2" data-aos="fade-up">
+      <i data-lucide="info" class="w-4 h-4 shrink-0"></i>
+      O dispositivo de monitoramento é vendido separadamente. Fale com a gente para mais informações.
+    </p>
+
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════ CTA FINAL -->
+<section class="py-28 px-4 relative overflow-hidden">
+  <div class="orb w-[400px] h-[400px] bg-sky-500 top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 opacity-15"></div>
+  <div class="relative max-w-2xl mx-auto text-center" data-aos="zoom-in">
+    <span class="text-sky-400 text-xs font-bold uppercase tracking-widest">Pronto para começar?</span>
+    <h2 class="text-4xl sm:text-5xl font-black tracking-tight mt-4 mb-5">
+      Nunca mais fique<br/><span class="grad-text">sem água</span>
+    </h2>
+    <p class="text-slate-400 text-lg mb-10 max-w-md mx-auto">Fale com a gente agora. Sem formulário, sem espera — direto no WhatsApp.</p>
+    <a href="https://wa.me/5521968096590?text=Olá!%20Vim%20pelo%20site%20do%20Nivelio%20e%20quero%20saber%20mais." target="_blank" rel="noopener"
+       class="inline-flex items-center gap-3 bg-green-500 hover:bg-green-600 text-white font-bold text-xl px-10 py-5 rounded-2xl shadow-xl shadow-green-500/25 transition-all hover:-translate-y-1 hover:shadow-green-500/40">
+      <svg class="w-6 h-6 shrink-0" viewBox="0 0 24 24" fill="currentColor"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z"/><path d="M12 0C5.373 0 0 5.373 0 12c0 2.138.563 4.144 1.546 5.877L.057 23.57a.75.75 0 0 0 .921.921l5.692-1.489A11.945 11.945 0 0 0 12 24c6.627 0 12-5.373 12-12S18.627 0 12 0zm0 22c-1.99 0-3.85-.545-5.44-1.49l-.39-.229-4.053 1.06 1.06-4.053-.229-.39A9.94 9.94 0 0 1 2 12C2 6.477 6.477 2 12 2s10 4.477 10 10-4.477 10-10 10z"/></svg>
+      Falar pelo WhatsApp
+    </a>
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════ FOOTER -->
+<footer class="border-t border-slate-800 py-10 px-4">
+  <div class="max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-6">
+    <div class="flex items-center gap-2.5">
+      <img src="assets/icon.png" class="h-7 w-7 rounded-lg object-cover" alt="Nivelio" />
+      <span class="font-thin text-white-400">NIVELio</span>
+    </div>
+    <p class="text-sm text-slate-500">© 2026 Nivelio. Todos os direitos reservados.</p>
+    <div class="flex items-center gap-5">
+      <a href="https://wa.me/5521968096590" target="_blank" rel="noopener" class="text-sm text-slate-500 hover:text-white transition-colors">WhatsApp</a>
+      <a href="mailto:contato@nivelio.com.br" class="text-sm text-slate-500 hover:text-white transition-colors">contato@nivelio.com.br</a>
+    </div>
+  </div>
+</footer>
+
+<script src="https://unpkg.com/aos@2.3.1/dist/aos.js"></script>
+<script>
+  AOS.init({ duration: 650, once: true, offset: 60, easing: 'ease-out-cubic' });
+  lucide.createIcons();
+</script>
+</body>
+</html>
